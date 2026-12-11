@@ -1,0 +1,61 @@
+name: Build TrackBU Android APK
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Generate Android project files if missing
+        run: |
+          if [ ! -d "android" ]; then
+            flutter create --org com.trackbu --project-name trackbu --platforms android /tmp/trackbu_scaffold
+            cp -r /tmp/trackbu_scaffold/android ./android
+            python3 - <<'EOF'
+          import re
+          p = 'android/app/src/main/AndroidManifest.xml'
+          txt = open(p, 'r', encoding='utf-8').read()
+          txt = re.sub(r'android:label="[^"]+"', 'android:label="TrackBU"', txt, count=1)
+          open(p, 'w', encoding='utf-8').write(txt)
+          EOF
+          fi
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Run static analysis
+        run: flutter analyze
+
+      - name: Run unit and database tests
+        run: flutter test
+
+      - name: Build release APK
+        run: flutter build apk --release
+
+      - name: Upload TrackBU APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TrackBU-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
