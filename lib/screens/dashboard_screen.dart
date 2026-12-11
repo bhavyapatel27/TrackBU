@@ -9,17 +9,19 @@ import '../widgets/donut_chart.dart';
 import '../widgets/transaction_tile.dart';
 import 'add_transaction_screen.dart';
 
-/// Home Dashboard showing monthly cashflow, 4 bank balances, and expense breakdown.
+/// Clean Level-1 Dashboard showing monthly cashflow, user's banks, and budgets.
 class DashboardScreen extends StatelessWidget {
   final void Function(int bankId)? onBankTapped;
   final VoidCallback? onSeeAllTransactions;
   final VoidCallback? onSeeAllBudgets;
+  final VoidCallback? onOpenManage;
 
   const DashboardScreen({
     super.key,
     this.onBankTapped,
     this.onSeeAllTransactions,
     this.onSeeAllBudgets,
+    this.onOpenManage,
   });
 
   @override
@@ -27,9 +29,10 @@ class DashboardScreen extends StatelessWidget {
     final provider = context.watch<TrackBuProvider>();
     final summary = provider.currentMonthSummary;
     final balances = provider.bankBalances;
-    final expenseCats = provider.expenseBreakdown();
-    final recentTxs = provider.currentMonthTransactions.take(5).toList();
-    final overallLimit = provider.overallMonthlyBudget;
+    final expenseCats = provider.expenseBreakdown(includeZeroSpend: true);
+    final recentTxs = provider.currentMonthTransactions.take(4).toList();
+    final budgetLimit = provider.effectiveMonthlyBudget;
+    final hidden = provider.hideBalances;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
@@ -56,36 +59,13 @@ class DashboardScreen extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Text(
-                    'Total Balance (All Banks)',
-                    style: TextStyle(color: Color(0xFFCCFBF1), fontSize: 12),
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 3,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withAlpha(36),
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Text(
-                      '${provider.banks.length} Banks',
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ],
+              const Text(
+                'Total Balance',
+                style: TextStyle(color: Color(0xFFCCFBF1), fontSize: 12),
               ),
               const SizedBox(height: 4),
               Text(
-                AppTheme.formatInr(provider.totalNetWorth),
+                provider.displayAmount(provider.totalNetWorth),
                 style: const TextStyle(
                   color: Colors.white,
                   fontSize: 28,
@@ -97,38 +77,42 @@ class DashboardScreen extends StatelessWidget {
                 children: [
                   _SummaryMetric(
                     label: 'Income',
-                    value: AppTheme.formatInr(summary.income),
+                    value: provider.displayAmount(summary.income),
                     color: const Color(0xFF86EFAC),
                   ),
                   _SummaryMetric(
                     label: 'Expenses',
-                    value: AppTheme.formatInr(summary.expense),
+                    value: provider.displayAmount(summary.expense),
                     color: const Color(0xFFFCA5A5),
                   ),
                   _SummaryMetric(
                     label: 'Invested',
-                    value: AppTheme.formatInr(summary.investment),
+                    value: provider.displayAmount(summary.investment),
                     color: const Color(0xFFBAE6FD),
                   ),
                 ],
               ),
-              if (overallLimit > 0) ...[
+              if (budgetLimit > 0) ...[
                 const SizedBox(height: 14),
                 const Divider(color: Colors.white24, height: 1),
                 const SizedBox(height: 10),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(
-                      'Monthly Expense Budget: ${AppTheme.formatInr(summary.expense)} / ${AppTheme.formatInr(overallLimit)}',
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
+                    Expanded(
+                      child: Text(
+                        hidden
+                            ? 'Monthly Budget: ₹ •••• / ₹ ••••'
+                            : 'Monthly Budget: ${AppTheme.formatInr(summary.expense)} / ${AppTheme.formatInr(budgetLimit)}',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                        ),
                       ),
                     ),
                     Text(
-                      '${((summary.expense / overallLimit) * 100).round()}%',
+                      '${((summary.expense / budgetLimit) * 100).round()}%',
                       style: const TextStyle(
                         color: Colors.white,
                         fontSize: 12,
@@ -141,11 +125,11 @@ class DashboardScreen extends StatelessWidget {
                 ClipRRect(
                   borderRadius: BorderRadius.circular(6),
                   child: LinearProgressIndicator(
-                    value: (summary.expense / overallLimit).clamp(0.0, 1.0),
+                    value: (summary.expense / budgetLimit).clamp(0.0, 1.0),
                     minHeight: 6,
                     backgroundColor: Colors.white24,
                     valueColor: AlwaysStoppedAnimation<Color>(
-                      summary.expense > overallLimit
+                      summary.expense > budgetLimit
                           ? const Color(0xFFFCA5A5)
                           : const Color(0xFF86EFAC),
                     ),
@@ -158,45 +142,65 @@ class DashboardScreen extends StatelessWidget {
         const SizedBox(height: 20),
 
         // Bank Accounts Section
-        const Text(
-          'Your Bank Accounts',
-          style: TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.w700,
-            color: Color(0xFF0F172A),
-          ),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              provider.banks.length == 1 ? 'Your Bank Account' : 'Your Bank Accounts',
+              style: const TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+                color: Color(0xFF0F172A),
+              ),
+            ),
+            TextButton(
+              onPressed: onOpenManage,
+              child: const Text('+ Add Bank'),
+            ),
+          ],
         ),
-        const SizedBox(height: 10),
-        GridView.builder(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          itemCount: provider.banks.length,
-          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 2,
-            mainAxisSpacing: 10,
-            crossAxisSpacing: 10,
-            childAspectRatio: 1.55,
+        if (provider.banks.length == 1)
+          BankBalanceCard(
+            bank: provider.banks.first,
+            balance: balances[provider.banks.first.id] ??
+                provider.banks.first.openingBalance,
+            hideBalance: hidden,
+            onTap: provider.banks.first.id != null && onBankTapped != null
+                ? () => onBankTapped!(provider.banks.first.id!)
+                : null,
+          )
+        else
+          GridView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: provider.banks.length,
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 2,
+              mainAxisSpacing: 10,
+              crossAxisSpacing: 10,
+              childAspectRatio: 1.55,
+            ),
+            itemBuilder: (context, index) {
+              final bank = provider.banks[index];
+              final bal = balances[bank.id] ?? bank.openingBalance;
+              return BankBalanceCard(
+                bank: bank,
+                balance: bal,
+                hideBalance: hidden,
+                onTap: bank.id != null && onBankTapped != null
+                    ? () => onBankTapped!(bank.id!)
+                    : null,
+              );
+            },
           ),
-          itemBuilder: (context, index) {
-            final bank = provider.banks[index];
-            final bal = balances[bank.id] ?? bank.openingBalance;
-            return BankBalanceCard(
-              bank: bank,
-              balance: bal,
-              onTap: bank.id != null && onBankTapped != null
-                  ? () => onBankTapped!(bank.id!)
-                  : null,
-            );
-          },
-        ),
-        const SizedBox(height: 20),
+        const SizedBox(height: 18),
 
-        // Where Money Went (Donut + Top Expense Categories)
+        // Category Budgets & Breakdown
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             const Text(
-              'Where Money Is Going',
+              'Budgets & Spending',
               style: TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.w700,
@@ -205,113 +209,113 @@ class DashboardScreen extends StatelessWidget {
             ),
             TextButton(
               onPressed: onSeeAllBudgets,
-              child: const Text('Budgets'),
+              child: const Text('All Budgets'),
             ),
           ],
         ),
-        const SizedBox(height: 6),
-        Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: const Color(0xFFE2E8F0)),
-          ),
-          child: summary.expense <= 0
-              ? Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                  child: Center(
-                    child: Text(
-                      'No expenses logged for ${AppTheme.formatMonthYear(provider.selectedMonth)} yet.\nTap + to add your first entry!',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: Colors.grey.shade600),
-                    ),
-                  ),
-                )
-              : Row(
-                  children: [
-                    DonutChart(
-                      size: 136,
-                      centerTitle: 'Spent',
-                      centerValue: AppTheme.formatInr(summary.expense),
-                      slices: expenseCats
-                          .where((e) => e.spent > 0)
-                          .map(
-                            (e) => DonutSlice(
-                              label: e.category.name,
-                              value: e.spent,
-                              color: Color(e.category.colorValue),
-                            ),
-                          )
-                          .toList(),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        children: expenseCats
-                            .where((e) => e.spent > 0)
-                            .take(5)
-                            .map((item) {
-                          return Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 4),
-                            child: Row(
-                              children: [
-                                Container(
-                                  width: 10,
-                                  height: 10,
-                                  decoration: BoxDecoration(
-                                    color: Color(item.category.colorValue),
-                                    shape: BoxShape.circle,
-                                  ),
-                                ),
-                                const SizedBox(width: 6),
-                                Expanded(
-                                  child: Text(
-                                    item.category.name,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(fontSize: 12),
-                                  ),
-                                ),
-                                Text(
-                                  AppTheme.formatInr(item.spent),
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          );
-                        }).toList(),
-                      ),
-                    ),
-                  ],
+        if (summary.expense > 0) ...[
+          Container(
+            padding: const EdgeInsets.all(14),
+            margin: const EdgeInsets.only(bottom: 12),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: const Color(0xFFE2E8F0)),
+            ),
+            child: Row(
+              children: [
+                DonutChart(
+                  size: 124,
+                  centerTitle: 'Spent',
+                  centerValue: provider.displayAmount(summary.expense),
+                  slices: expenseCats
+                      .where((e) => e.spent > 0)
+                      .map(
+                        (e) => DonutSlice(
+                          label: e.category.name,
+                          value: e.spent,
+                          color: Color(e.category.colorValue),
+                        ),
+                      )
+                      .toList(),
                 ),
-        ),
-
-        // Top Budget Meters
-        if (expenseCats.any((e) => e.hasBudget && e.spent > 0)) ...[
-          const SizedBox(height: 16),
-          ...expenseCats
-              .where((e) => e.hasBudget)
-              .take(3)
-              .map((item) => Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: BudgetProgressCard(
-                      summary: item,
-                      onTap: onSeeAllBudgets,
-                    ),
-                  )),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    children: expenseCats
+                        .where((e) => e.spent > 0)
+                        .take(4)
+                        .map((item) {
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 10,
+                              height: 10,
+                              decoration: BoxDecoration(
+                                color: Color(item.category.colorValue),
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                item.category.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 12),
+                              ),
+                            ),
+                            Text(
+                              provider.displayAmount(item.spent),
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                ),
+              ],
+            ),
+          ),
         ],
+        if (expenseCats.isEmpty)
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: const Color(0xFFE2E8F0)),
+            ),
+            child: Text(
+              'No expense categories yet. Tap "All Budgets" to add one.',
+              style: TextStyle(color: Colors.grey.shade600),
+            ),
+          )
+        else
+          ...expenseCats.take(3).map(
+                (item) => Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: BudgetProgressCard(
+                    summary: item,
+                    hideAmounts: hidden,
+                    onTap: onSeeAllBudgets,
+                  ),
+                ),
+              ),
 
         // Recent Transactions
-        const SizedBox(height: 10),
+        const SizedBox(height: 8),
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             const Text(
-              'Recent Transactions',
+              'Recent Activity',
               style: TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.w700,
@@ -326,14 +330,14 @@ class DashboardScreen extends StatelessWidget {
         ),
         if (recentTxs.isEmpty)
           Container(
-            padding: const EdgeInsets.all(20),
+            padding: const EdgeInsets.all(18),
             decoration: BoxDecoration(
               color: Colors.white,
               borderRadius: BorderRadius.circular(14),
               border: Border.all(color: const Color(0xFFE2E8F0)),
             ),
             child: Text(
-              'Tap the + Add button below to log your salary, daily food, petrol, or investments.',
+              'Tap + Add below to log a daily expense, income, or investment.',
               textAlign: TextAlign.center,
               style: TextStyle(color: Colors.grey.shade600),
             ),
@@ -347,6 +351,7 @@ class DashboardScreen extends StatelessWidget {
                 bank: provider.bankById(tx.bankId),
                 toBank: provider.bankById(tx.toBankId),
                 category: provider.categoryById(tx.categoryId),
+                hideAmount: hidden,
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute(
                     builder: (_) => AddTransactionScreen(existing: tx),

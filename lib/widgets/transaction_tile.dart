@@ -12,6 +12,7 @@ class TransactionTile extends StatelessWidget {
   final BankAccount? bank;
   final BankAccount? toBank;
   final CategoryItem? category;
+  final bool hideAmount;
   final VoidCallback? onTap;
 
   const TransactionTile({
@@ -20,6 +21,7 @@ class TransactionTile extends StatelessWidget {
     required this.bank,
     required this.toBank,
     required this.category,
+    this.hideAmount = false,
     this.onTap,
   });
 
@@ -110,7 +112,9 @@ class TransactionTile extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   Text(
-                    '$amountPrefix ${AppTheme.formatInr(entry.amount)}',
+                    hideAmount
+                        ? '₹ ••••'
+                        : '$amountPrefix ${AppTheme.formatInr(entry.amount)}',
                     style: TextStyle(
                       fontWeight: FontWeight.w700,
                       fontSize: 14,

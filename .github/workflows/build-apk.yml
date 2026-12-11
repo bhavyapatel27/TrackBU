@@ -3,9 +3,13 @@ name: Build TrackBU Android APK
 on:
   push:
     branches: [ main, master ]
+    tags: [ 'v*' ]
   pull_request:
     branches: [ main, master ]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build-apk:
@@ -33,11 +37,23 @@ jobs:
             flutter create --org com.trackbu --project-name trackbu --platforms android /tmp/trackbu_scaffold
             cp -r /tmp/trackbu_scaffold/android ./android
             python3 - <<'EOF'
-          import re
-          p = 'android/app/src/main/AndroidManifest.xml'
-          txt = open(p, 'r', encoding='utf-8').read()
+          import glob, re
+
+          manifest_path = 'android/app/src/main/AndroidManifest.xml'
+          txt = open(manifest_path, 'r', encoding='utf-8').read()
           txt = re.sub(r'android:label="[^"]+"', 'android:label="TrackBU"', txt, count=1)
-          open(p, 'w', encoding='utf-8').write(txt)
+          if 'android.permission.USE_BIOMETRIC' not in txt:
+            txt = txt.replace(
+              '<application',
+              '<uses-permission android:name="android.permission.USE_BIOMETRIC"/>\n    <application',
+              1,
+            )
+          open(manifest_path, 'w', encoding='utf-8').write(txt)
+
+          for kt in glob.glob('android/app/src/main/**/MainActivity.kt', recursive=True):
+            kt_txt = open(kt, 'r', encoding='utf-8').read()
+            kt_txt = kt_txt.replace('FlutterActivity', 'FlutterFragmentActivity')
+            open(kt, 'w', encoding='utf-8').write(kt_txt)
           EOF
           fi
 
@@ -59,3 +75,15 @@ jobs:
           name: TrackBU-apk
           path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
+
+      - name: Copy versioned APK for Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: cp build/app/outputs/flutter-apk/app-release.apk "TrackBU-${GITHUB_REF_NAME}.apk"
+
+      - name: Publish GitHub Release on tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "TrackBU ${{ github.ref_name }}"
+          generate_release_notes: true
+          files: TrackBU-${{ github.ref_name }}.apk

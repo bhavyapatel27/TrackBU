@@ -6,11 +6,12 @@ import 'package:provider/provider.dart';
 import '../models/bank_account.dart';
 import '../models/category_item.dart';
 import '../providers/trackbu_provider.dart';
+import '../services/biometric_service.dart';
 import '../services/export_service.dart';
 import '../theme/app_icons.dart';
 import '../theme/app_theme.dart';
 
-/// Manage Banks (4+), Categories, CSV Export, and JSON Backup/Restore.
+/// Manage Banks (add Bank 2, 3, 4...), Categories, Security, Backup & Reset.
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
 
@@ -38,9 +39,10 @@ class SettingsScreen extends StatelessWidget {
               children: [
                 TextField(
                   controller: nameCtrl,
+                  textCapitalization: TextCapitalization.words,
                   decoration: const InputDecoration(
                     labelText: 'Bank Name',
-                    hintText: 'e.g., HDFC Salary, SBI UPI',
+                    hintText: 'e.g., SBI UPI, ICICI Savings',
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -182,9 +184,10 @@ class SettingsScreen extends StatelessWidget {
                 ],
                 TextField(
                   controller: nameCtrl,
+                  textCapitalization: TextCapitalization.words,
                   decoration: const InputDecoration(
                     labelText: 'Category Name',
-                    hintText: 'e.g., Gym, Bike Service, SIP',
+                    hintText: 'e.g., Food, Travel, Mutual Funds',
                   ),
                 ),
                 if (kind != CategoryKind.income) ...[
@@ -318,6 +321,73 @@ class SettingsScreen extends StatelessWidget {
     }
   }
 
+  Future<void> _toggleBiometricLock(
+    BuildContext context,
+    TrackBuProvider provider,
+    bool enable,
+  ) async {
+    if (!enable) {
+      await provider.setBiometricLockEnabled(false);
+      return;
+    }
+
+    final supported = await BiometricService.isSupported();
+    if (!supported) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'No screen lock or biometric authentication found on this phone.',
+            ),
+          ),
+        );
+      }
+      return;
+    }
+
+    final verified = await BiometricService.authenticate(
+      reason: 'Confirm fingerprint or device PIN to enable App Lock',
+    );
+    if (verified) {
+      await provider.setBiometricLockEnabled(true);
+    } else if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Verification cancelled.')),
+      );
+    }
+  }
+
+  Future<void> _confirmReset(
+    BuildContext context,
+    TrackBuProvider provider,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Start Fresh?'),
+        content: const Text(
+          'This removes all banks, categories, and transactions and restarts the 3-step guided setup. Export a backup first if needed.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: AppTheme.expenseColor,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Reset & Restart Setup'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      await provider.resetToOnboarding();
+    }
+  }
+
   Future<void> _exportCsv(
     BuildContext context,
     TrackBuProvider provider,
@@ -405,6 +475,7 @@ class SettingsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final provider = context.watch<TrackBuProvider>();
     final balances = provider.bankBalances;
+    final hidden = provider.hideBalances;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
@@ -443,7 +514,9 @@ class SettingsScreen extends StatelessWidget {
                 style: const TextStyle(fontWeight: FontWeight.w600),
               ),
               subtitle: Text(
-                'Opening: ${AppTheme.formatInr(bank.openingBalance)} • Current: ${AppTheme.formatInr(bal)}',
+                hidden
+                    ? 'Balance: ₹ ••••'
+                    : 'Opening: ${AppTheme.formatInr(bank.openingBalance)} • Current: ${AppTheme.formatInr(bal)}',
                 style: const TextStyle(fontSize: 12),
               ),
               trailing: const Icon(Icons.edit_outlined, size: 18),
@@ -497,7 +570,7 @@ class SettingsScreen extends StatelessWidget {
               ),
               subtitle: Text(
                 cat.monthlyBudget > 0
-                    ? '${cat.kind.label} • Budget ${AppTheme.formatInr(cat.monthlyBudget)}'
+                    ? '${cat.kind.label} • Budget ${hidden ? '₹ ••••' : AppTheme.formatInr(cat.monthlyBudget)}'
                     : cat.kind.label,
                 style: const TextStyle(fontSize: 12),
               ),
@@ -508,9 +581,44 @@ class SettingsScreen extends StatelessWidget {
         }),
         const SizedBox(height: 18),
 
-        // Backup & Export
+        // Security & Privacy
         const Text(
-          'Export & Backup',
+          'Security & Privacy',
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+        ),
+        const SizedBox(height: 8),
+        Card(
+          elevation: 0,
+          color: Colors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+            side: const BorderSide(color: Color(0xFFE2E8F0)),
+          ),
+          child: Column(
+            children: [
+              SwitchListTile(
+                secondary: const Icon(Icons.fingerprint),
+                title: const Text('Biometric / Device PIN Lock'),
+                subtitle: const Text('Require fingerprint or PIN when opening TrackBU'),
+                value: provider.biometricLockEnabled,
+                onChanged: (val) => _toggleBiometricLock(context, provider, val),
+              ),
+              const Divider(height: 1),
+              SwitchListTile(
+                secondary: const Icon(Icons.visibility_off_outlined),
+                title: const Text('Hide Balances'),
+                subtitle: const Text('Mask ₹ amounts across the app'),
+                value: provider.hideBalances,
+                onChanged: (_) => provider.toggleHideBalances(),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 18),
+
+        // Backup, Export & Reset
+        const Text(
+          'Export, Backup & Reset',
           style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
         ),
         const SizedBox(height: 8),
@@ -560,6 +668,19 @@ class SettingsScreen extends StatelessWidget {
                 title: const Text('Restore from JSON Backup'),
                 subtitle: const Text('Paste a saved JSON backup to restore'),
                 onTap: () => _restoreJsonDialog(context, provider),
+              ),
+              const Divider(height: 1),
+              ListTile(
+                leading: const Icon(
+                  Icons.restart_alt_rounded,
+                  color: AppTheme.expenseColor,
+                ),
+                title: const Text(
+                  'Start Fresh (Guided Setup)',
+                  style: TextStyle(color: AppTheme.expenseColor),
+                ),
+                subtitle: const Text('Clear all data and re-run setup wizard'),
+                onTap: () => _confirmReset(context, provider),
               ),
             ],
           ),

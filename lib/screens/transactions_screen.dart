@@ -47,6 +47,12 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
   Widget build(BuildContext context) {
     final provider = context.watch<TrackBuProvider>();
     final monthTxs = provider.currentMonthTransactions;
+    final hidden = provider.hideBalances;
+    final availableTypes = provider.banks.length >= 2
+        ? TransactionType.values
+        : TransactionType.values
+            .where((t) => t != TransactionType.transfer)
+            .toList();
 
     final filtered = monthTxs.where((tx) {
       if (_typeFilter != null && tx.type != _typeFilter) return false;
@@ -146,7 +152,7 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
                       onSelected: (_) => setState(() => _typeFilter = null),
                     ),
                     const SizedBox(width: 6),
-                    ...TransactionType.values.map((t) {
+                    ...availableTypes.map((t) {
                       return Padding(
                         padding: const EdgeInsets.only(right: 6),
                         child: FilterChip(
@@ -161,39 +167,40 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
                   ],
                 ),
               ),
-              const SizedBox(height: 6),
-
-              // Bank Filter Chips
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    FilterChip(
-                      label: const Text('All Banks'),
-                      selected: _bankFilterId == null,
-                      onSelected: (_) => setState(() => _bankFilterId = null),
-                    ),
-                    const SizedBox(width: 6),
-                    ...provider.banks.map((b) {
-                      return Padding(
-                        padding: const EdgeInsets.only(right: 6),
-                        child: FilterChip(
-                          avatar: CircleAvatar(
-                            backgroundColor: Color(b.colorValue),
-                            radius: 5,
+              if (provider.banks.length > 1) ...[
+                const SizedBox(height: 6),
+                // Bank Filter Chips
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      FilterChip(
+                        label: const Text('All Banks'),
+                        selected: _bankFilterId == null,
+                        onSelected: (_) => setState(() => _bankFilterId = null),
+                      ),
+                      const SizedBox(width: 6),
+                      ...provider.banks.map((b) {
+                        return Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: FilterChip(
+                            avatar: CircleAvatar(
+                              backgroundColor: Color(b.colorValue),
+                              radius: 5,
+                            ),
+                            label: Text(b.name),
+                            selected: _bankFilterId == b.id,
+                            onSelected: (_) => setState(
+                              () => _bankFilterId =
+                                  _bankFilterId == b.id ? null : b.id,
+                            ),
                           ),
-                          label: Text(b.name),
-                          selected: _bankFilterId == b.id,
-                          onSelected: (_) => setState(
-                            () => _bankFilterId =
-                                _bankFilterId == b.id ? null : b.id,
-                          ),
-                        ),
-                      );
-                    }),
-                  ],
+                        );
+                      }),
+                    ],
+                  ),
                 ),
-              ),
+              ],
               const SizedBox(height: 8),
 
               Row(
@@ -208,7 +215,7 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
                     ),
                   ),
                   Text(
-                    'Sum: ${AppTheme.formatInr(filteredTotal)}',
+                    'Sum: ${hidden ? '₹ ••••' : AppTheme.formatInr(filteredTotal)}',
                     style: const TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w700,
@@ -243,6 +250,7 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
                       bank: provider.bankById(tx.bankId),
                       toBank: provider.bankById(tx.toBankId),
                       category: provider.categoryById(tx.categoryId),
+                      hideAmount: hidden,
                       onTap: () => Navigator.of(context).push(
                         MaterialPageRoute(
                           builder: (_) => AddTransactionScreen(existing: tx),

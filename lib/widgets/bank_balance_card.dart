@@ -7,12 +7,14 @@ import '../theme/app_theme.dart';
 class BankBalanceCard extends StatelessWidget {
   final BankAccount bank;
   final double balance;
+  final bool hideBalance;
   final VoidCallback? onTap;
 
   const BankBalanceCard({
     super.key,
     required this.bank,
     required this.balance,
+    this.hideBalance = false,
     this.onTap,
   });
 
@@ -63,15 +65,15 @@ class BankBalanceCard extends StatelessWidget {
               ),
               const SizedBox(height: 8),
               Text(
-                AppTheme.formatInr(balance),
+                hideBalance ? '₹ ••••' : AppTheme.formatInr(balance),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w700,
-                  color: balance >= 0
-                      ? const Color(0xFF0F172A)
-                      : AppTheme.expenseColor,
+                  color: (!hideBalance && balance < 0)
+                      ? AppTheme.expenseColor
+                      : const Color(0xFF0F172A),
                 ),
               ),
               if (bank.accountHint != null && bank.accountHint!.isNotEmpty)

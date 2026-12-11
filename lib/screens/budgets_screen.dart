@@ -34,7 +34,7 @@ class BudgetsScreen extends StatelessWidget {
           decoration: const InputDecoration(
             labelText: 'Monthly Limit (₹)',
             prefixText: '₹ ',
-            hintText: 'e.g., 30000 (0 to disable)',
+            hintText: '0 to auto-sum categories',
           ),
         ),
         actions: [
@@ -107,20 +107,106 @@ class BudgetsScreen extends StatelessWidget {
     }
   }
 
+  Future<void> _addCategoryDialog(
+    BuildContext context,
+    TrackBuProvider provider,
+  ) async {
+    final nameCtrl = TextEditingController();
+    final budgetCtrl = TextEditingController();
+    CategoryKind kind = CategoryKind.expense;
+
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setState) => AlertDialog(
+          title: const Text('Add Category & Budget'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  ChoiceChip(
+                    label: const Text('Expense'),
+                    selected: kind == CategoryKind.expense,
+                    onSelected: (_) =>
+                        setState(() => kind = CategoryKind.expense),
+                  ),
+                  const SizedBox(width: 8),
+                  ChoiceChip(
+                    label: const Text('Investment'),
+                    selected: kind == CategoryKind.investment,
+                    onSelected: (_) =>
+                        setState(() => kind = CategoryKind.investment),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: nameCtrl,
+                autofocus: true,
+                textCapitalization: TextCapitalization.words,
+                decoration: const InputDecoration(
+                  labelText: 'Category Name',
+                  hintText: 'e.g., Food, Travel, Mutual Funds',
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: budgetCtrl,
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                decoration: InputDecoration(
+                  labelText: kind == CategoryKind.investment
+                      ? 'Monthly Goal (₹)'
+                      : 'Monthly Budget (₹)',
+                  prefixText: '₹ ',
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () {
+                if (nameCtrl.text.trim().isEmpty) return;
+                Navigator.pop(ctx, true);
+              },
+              child: const Text('Add'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (saved == true) {
+      final budget = double.tryParse(budgetCtrl.text.trim()) ?? 0;
+      await provider.saveCategory(
+        CategoryItem(
+          name: nameCtrl.text.trim(),
+          kind: kind,
+          colorValue: kind == CategoryKind.investment ? 0xFF0284C7 : 0xFFEA580C,
+          iconCodePoint: kind == CategoryKind.investment ? 9 : 3,
+          monthlyBudget: budget,
+        ),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<TrackBuProvider>();
     final summary = provider.currentMonthSummary;
     final expenseBudgets = provider.expenseBreakdown(includeZeroSpend: true);
     final investmentGoals = provider.investmentBreakdown(includeZeroSpend: true);
-    final overallLimit = provider.overallMonthlyBudget;
-    final totalCategoryLimits = expenseBudgets.fold<double>(
-      0,
-      (sum, e) => sum + e.budget,
-    );
+    final effectiveLimit = provider.effectiveMonthlyBudget;
+    final hidden = provider.hideBalances;
 
     final overallProgress =
-        overallLimit > 0 ? (summary.expense / overallLimit) : 0.0;
+        effectiveLimit > 0 ? (summary.expense / effectiveLimit) : 0.0;
     final overallColor = overallProgress >= 1.0
         ? AppTheme.budgetOverColor
         : (overallProgress >= 0.75
@@ -198,19 +284,19 @@ class BudgetsScreen extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: 8),
-                  if (overallLimit > 0) ...[
+                  if (effectiveLimit > 0) ...[
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Text(
-                          '${AppTheme.formatInr(summary.expense)} spent',
+                          '${provider.displayAmount(summary.expense)} spent',
                           style: const TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
                         Text(
-                          'Limit: ${AppTheme.formatInr(overallLimit)}',
+                          'Limit: ${provider.displayAmount(effectiveLimit)}',
                           style: TextStyle(
                             fontSize: 13,
                             color: Colors.grey.shade600,
@@ -230,9 +316,11 @@ class BudgetsScreen extends StatelessWidget {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      overallLimit - summary.expense >= 0
-                          ? '${AppTheme.formatInr(overallLimit - summary.expense)} remaining this month'
-                          : 'Exceeded by ${AppTheme.formatInr(summary.expense - overallLimit)}',
+                      hidden
+                          ? '••••'
+                          : (effectiveLimit - summary.expense >= 0
+                              ? '${AppTheme.formatInr(effectiveLimit - summary.expense)} remaining this month'
+                              : 'Exceeded by ${AppTheme.formatInr(summary.expense - effectiveLimit)}'),
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
@@ -241,19 +329,9 @@ class BudgetsScreen extends StatelessWidget {
                     ),
                   ] else
                     Text(
-                      'Tap to set an overall monthly spending limit.',
+                      'Tap to set an overall monthly spending limit (or add category budgets below).',
                       style: TextStyle(color: Colors.grey.shade600),
                     ),
-                  if (totalCategoryLimits > 0) ...[
-                    const SizedBox(height: 8),
-                    Text(
-                      'Sum of category budgets: ${AppTheme.formatInr(totalCategoryLimits)}',
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: Colors.grey.shade600,
-                      ),
-                    ),
-                  ],
                 ],
               ),
             ),
@@ -262,56 +340,68 @@ class BudgetsScreen extends StatelessWidget {
         const SizedBox(height: 20),
 
         // Expense Category Budgets
-        const Text(
-          'Expense Category Budgets',
-          style: TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.w700,
-            color: Color(0xFF0F172A),
-          ),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            const Text(
+              'Expense Budgets',
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+                color: Color(0xFF0F172A),
+              ),
+            ),
+            TextButton.icon(
+              onPressed: () => _addCategoryDialog(context, provider),
+              icon: const Icon(Icons.add, size: 18),
+              label: const Text('Add Category'),
+            ),
+          ],
         ),
-        const SizedBox(height: 4),
-        Text(
-          'Tap any category to set or update its monthly limit.',
-          style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
-        ),
-        const SizedBox(height: 10),
-        ...expenseBudgets.map(
-          (item) => Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: BudgetProgressCard(
-              summary: item,
-              onTap: () =>
-                  _editCategoryBudget(context, provider, item.category),
+        if (expenseBudgets.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: Text(
+              'No expense categories added yet. Tap "+ Add Category" above.',
+              style: TextStyle(color: Colors.grey.shade600),
+            ),
+          )
+        else
+          ...expenseBudgets.map(
+            (item) => Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: BudgetProgressCard(
+                summary: item,
+                hideAmounts: hidden,
+                onTap: () =>
+                    _editCategoryBudget(context, provider, item.category),
+              ),
             ),
           ),
-        ),
 
-        const SizedBox(height: 14),
-        const Text(
-          'Monthly Investment Targets',
-          style: TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.w700,
-            color: Color(0xFF0F172A),
-          ),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          'Track Mutual Funds & Stocks separately from expenses.',
-          style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
-        ),
-        const SizedBox(height: 10),
-        ...investmentGoals.map(
-          (item) => Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: BudgetProgressCard(
-              summary: item,
-              onTap: () =>
-                  _editCategoryBudget(context, provider, item.category),
+        if (investmentGoals.isNotEmpty) ...[
+          const SizedBox(height: 14),
+          const Text(
+            'Investment Targets',
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+              color: Color(0xFF0F172A),
             ),
           ),
-        ),
+          const SizedBox(height: 8),
+          ...investmentGoals.map(
+            (item) => Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: BudgetProgressCard(
+                summary: item,
+                hideAmounts: hidden,
+                onTap: () =>
+                    _editCategoryBudget(context, provider, item.category),
+              ),
+            ),
+          ),
+        ],
       ],
     );
   }

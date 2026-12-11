@@ -4,17 +4,16 @@ import 'package:sqflite/sqflite.dart';
 import '../models/bank_account.dart';
 import '../models/category_item.dart';
 import '../models/transaction_entry.dart';
-import 'seed_defaults.dart';
 
 /// Local SQLite storage engine for TrackBU.
-/// Supports both default device storage and custom/in-memory DBs for tests.
+/// Fresh installs start empty so the user goes through guided setup first.
 class DatabaseHelper {
   DatabaseHelper({this.dbPathOverride});
 
   final String? dbPathOverride;
   Database? _db;
 
-  static const int _schemaVersion = 1;
+  static const int _schemaVersion = 2;
   static const String _defaultDbName = 'trackbu_v1.db';
 
   Future<Database> get database async {
@@ -32,7 +31,33 @@ class DatabaseHelper {
       version: _schemaVersion,
       onCreate: (db, version) async {
         await _createSchema(db);
-        await _seedInitialData(db);
+        await _initDefaultSettings(db);
+      },
+      onUpgrade: (db, oldVersion, newVersion) async {
+        if (oldVersion < 2) {
+          final bankCount = Sqflite.firstIntValue(
+                await db.rawQuery('SELECT COUNT(*) FROM banks'),
+              ) ??
+              0;
+          await db.insert(
+            'app_settings',
+            {
+              'key': 'onboarding_completed',
+              'value': bankCount > 0 ? 'true' : 'false',
+            },
+            conflictAlgorithm: ConflictAlgorithm.ignore,
+          );
+          await db.insert(
+            'app_settings',
+            {'key': 'biometric_lock', 'value': 'false'},
+            conflictAlgorithm: ConflictAlgorithm.ignore,
+          );
+          await db.insert(
+            'app_settings',
+            {'key': 'hide_balances', 'value': 'false'},
+            conflictAlgorithm: ConflictAlgorithm.ignore,
+          );
+        }
       },
     );
   }
@@ -83,17 +108,23 @@ class DatabaseHelper {
     ''');
   }
 
-  Future<void> _seedInitialData(Database db) async {
+  Future<void> _initDefaultSettings(Database db) async {
     final batch = db.batch();
-    for (final bank in SeedDefaults.defaultBanks()) {
-      batch.insert('banks', bank.toMap());
-    }
-    for (final category in SeedDefaults.defaultCategories()) {
-      batch.insert('categories', category.toMap());
-    }
     batch.insert('app_settings', {
       'key': 'overall_monthly_budget',
-      'value': '31000',
+      'value': '0',
+    });
+    batch.insert('app_settings', {
+      'key': 'onboarding_completed',
+      'value': 'false',
+    });
+    batch.insert('app_settings', {
+      'key': 'biometric_lock',
+      'value': 'false',
+    });
+    batch.insert('app_settings', {
+      'key': 'hide_balances',
+      'value': 'false',
     });
     await batch.commit(noResult: true);
   }
@@ -237,7 +268,46 @@ class DatabaseHelper {
     );
   }
 
-  // --- Full Restore ---
+  Future<bool> getBoolSetting(String key, {bool defaultValue = false}) async {
+    final db = await database;
+    final rows = await db.query(
+      'app_settings',
+      where: 'key = ?',
+      whereArgs: [key],
+    );
+    if (rows.isEmpty) return defaultValue;
+    return rows.first['value'] == 'true';
+  }
+
+  Future<void> setBoolSetting(String key, bool value) async {
+    final db = await database;
+    await db.insert(
+      'app_settings',
+      {'key': key, 'value': value ? 'true' : 'false'},
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  // --- Reset & Restore ---
+
+  Future<void> resetAllData() async {
+    final db = await database;
+    await db.transaction((txn) async {
+      await txn.delete('transactions');
+      await txn.delete('categories');
+      await txn.delete('banks');
+      await txn.insert(
+        'app_settings',
+        {'key': 'overall_monthly_budget', 'value': '0'},
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+      await txn.insert(
+        'app_settings',
+        {'key': 'onboarding_completed', 'value': 'false'},
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    });
+  }
 
   Future<void> replaceAllData({
     required List<BankAccount> banks,
@@ -266,6 +336,11 @@ class DatabaseHelper {
           'key': 'overall_monthly_budget',
           'value': overallMonthlyBudget.toString(),
         },
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+      await txn.insert(
+        'app_settings',
+        {'key': 'onboarding_completed', 'value': 'true'},
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
     });

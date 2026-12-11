@@ -7,11 +7,13 @@ import '../theme/app_theme.dart';
 /// Displays a category's monthly spend against its budget with status color.
 class BudgetProgressCard extends StatelessWidget {
   final CategorySpendSummary summary;
+  final bool hideAmounts;
   final VoidCallback? onTap;
 
   const BudgetProgressCard({
     super.key,
     required this.summary,
+    this.hideAmounts = false,
     this.onTap,
   });
 
@@ -78,9 +80,11 @@ class BudgetProgressCard extends StatelessWidget {
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          summary.hasBudget
-                              ? '${AppTheme.formatInr(summary.spent)} of ${AppTheme.formatInr(summary.budget)}'
-                              : '${AppTheme.formatInr(summary.spent)} spent (no limit)',
+                          hideAmounts
+                              ? (summary.hasBudget ? '₹ •••• of ₹ ••••' : '₹ •••• spent')
+                              : (summary.hasBudget
+                                  ? '${AppTheme.formatInr(summary.spent)} of ${AppTheme.formatInr(summary.budget)}'
+                                  : '${AppTheme.formatInr(summary.spent)} spent (no limit)'),
                           style: TextStyle(
                             fontSize: 12,
                             color: Colors.grey.shade600,
@@ -100,9 +104,11 @@ class BudgetProgressCard extends StatelessWidget {
                         borderRadius: BorderRadius.circular(20),
                       ),
                       child: Text(
-                        summary.remaining >= 0
-                            ? '${AppTheme.formatInr(summary.remaining)} left'
-                            : 'Over ${AppTheme.formatInr(summary.remaining.abs())}',
+                        hideAmounts
+                            ? '•••'
+                            : (summary.remaining >= 0
+                                ? '${AppTheme.formatInr(summary.remaining)} left'
+                                : 'Over ${AppTheme.formatInr(summary.remaining.abs())}'),
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w600,

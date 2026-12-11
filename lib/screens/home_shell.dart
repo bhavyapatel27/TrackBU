@@ -8,7 +8,7 @@ import 'dashboard_screen.dart';
 import 'settings_screen.dart';
 import 'transactions_screen.dart';
 
-/// Top-level navigation shell with 4 tabs and quick-add FAB.
+/// Top-level navigation shell with 4 tabs, Privacy Eye toggle, and quick-add FAB.
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key});
 
@@ -36,7 +36,8 @@ class _HomeShellState extends State<HomeShell> {
 
   @override
   Widget build(BuildContext context) {
-    final isLoading = context.select<TrackBuProvider, bool>((p) => p.isLoading);
+    final provider = context.watch<TrackBuProvider>();
+    final hidden = provider.hideBalances;
 
     return Scaffold(
       appBar: AppBar(
@@ -63,27 +64,37 @@ class _HomeShellState extends State<HomeShell> {
             ),
           ],
         ),
-      ),
-      body: isLoading
-          ? const Center(child: CircularProgressIndicator())
-          : IndexedStack(
-              index: _tabIndex,
-              children: [
-                DashboardScreen(
-                  onBankTapped: _openBankHistory,
-                  onSeeAllTransactions: () => setState(() {
-                    _historyBankFilterId = null;
-                    _tabIndex = 1;
-                  }),
-                  onSeeAllBudgets: () => setState(() => _tabIndex = 2),
-                ),
-                TransactionsScreen(
-                  initialBankFilterId: _historyBankFilterId,
-                ),
-                const BudgetsScreen(),
-                const SettingsScreen(),
-              ],
+        actions: [
+          IconButton(
+            tooltip: hidden ? 'Show balances' : 'Hide balances',
+            icon: Icon(
+              hidden
+                  ? Icons.visibility_off_outlined
+                  : Icons.visibility_outlined,
             ),
+            onPressed: provider.toggleHideBalances,
+          ),
+        ],
+      ),
+      body: IndexedStack(
+        index: _tabIndex,
+        children: [
+          DashboardScreen(
+            onBankTapped: _openBankHistory,
+            onSeeAllTransactions: () => setState(() {
+              _historyBankFilterId = null;
+              _tabIndex = 1;
+            }),
+            onSeeAllBudgets: () => setState(() => _tabIndex = 2),
+            onOpenManage: () => setState(() => _tabIndex = 3),
+          ),
+          TransactionsScreen(
+            initialBankFilterId: _historyBankFilterId,
+          ),
+          const BudgetsScreen(),
+          const SettingsScreen(),
+        ],
+      ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () {
           Navigator.of(context).push(

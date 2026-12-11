@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../models/category_item.dart';
 import '../models/transaction_entry.dart';
 import '../providers/trackbu_provider.dart';
 import '../theme/app_icons.dart';
@@ -209,10 +210,93 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
   }
 
+  Future<void> _quickCreateCategory(TrackBuProvider provider) async {
+    final kind = switch (_type) {
+      TransactionType.income => CategoryKind.income,
+      TransactionType.investment => CategoryKind.investment,
+      _ => CategoryKind.expense,
+    };
+    final nameCtrl = TextEditingController();
+    final budgetCtrl = TextEditingController();
+
+    final created = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('New ${kind.label} Category'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: nameCtrl,
+              autofocus: true,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(
+                labelText: 'Category Name',
+                hintText: 'e.g., Food, Travel, Salary',
+              ),
+            ),
+            if (kind != CategoryKind.income) ...[
+              const SizedBox(height: 12),
+              TextField(
+                controller: budgetCtrl,
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                decoration: const InputDecoration(
+                  labelText: 'Monthly Budget (Optional)',
+                  prefixText: '₹ ',
+                ),
+              ),
+            ],
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (nameCtrl.text.trim().isEmpty) return;
+              Navigator.pop(ctx, true);
+            },
+            child: const Text('Add'),
+          ),
+        ],
+      ),
+    );
+
+    if (created == true) {
+      final budget = double.tryParse(budgetCtrl.text.trim()) ?? 0;
+      final newId = await provider.saveCategory(
+        CategoryItem(
+          name: nameCtrl.text.trim(),
+          kind: kind,
+          colorValue: switch (_type) {
+            TransactionType.income => 0xFF16A34A,
+            TransactionType.investment => 0xFF0284C7,
+            _ => 0xFFEA580C,
+          },
+          iconCodePoint: kind == CategoryKind.income
+              ? 1
+              : (kind == CategoryKind.investment ? 9 : 3),
+          monthlyBudget: kind == CategoryKind.income ? 0 : budget,
+        ),
+      );
+      if (mounted) {
+        setState(() => _categoryId = newId);
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<TrackBuProvider>();
     final banks = provider.banks;
+    final availableTypes = banks.length >= 2
+        ? TransactionType.values
+        : TransactionType.values
+            .where((t) => t != TransactionType.transfer)
+            .toList();
     final categories = provider.categoriesForTransactionType(_type);
     final activeColor = AppTheme.colorForType(_type);
 
@@ -237,7 +321,7 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: Row(
-                children: TransactionType.values.map((t) {
+                children: availableTypes.map((t) {
                   final selected = _type == t;
                   final tColor = AppTheme.colorForType(t);
                   return Padding(
@@ -391,21 +475,28 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
-                children: categories.map((cat) {
-                  final selected = _categoryId == cat.id;
-                  final cColor = Color(cat.colorValue);
-                  return ChoiceChip(
-                    avatar: Icon(
-                      AppIcons.resolve(cat.iconCodePoint),
-                      size: 16,
-                      color: cColor,
-                    ),
-                    label: Text(cat.name),
-                    selected: selected,
-                    selectedColor: cColor.withAlpha(38),
-                    onSelected: (_) => setState(() => _categoryId = cat.id),
-                  );
-                }).toList(),
+                children: [
+                  ...categories.map((cat) {
+                    final selected = _categoryId == cat.id;
+                    final cColor = Color(cat.colorValue);
+                    return ChoiceChip(
+                      avatar: Icon(
+                        AppIcons.resolve(cat.iconCodePoint),
+                        size: 16,
+                        color: cColor,
+                      ),
+                      label: Text(cat.name),
+                      selected: selected,
+                      selectedColor: cColor.withAlpha(38),
+                      onSelected: (_) => setState(() => _categoryId = cat.id),
+                    );
+                  }),
+                  ActionChip(
+                    avatar: const Icon(Icons.add, size: 16),
+                    label: const Text('New Category'),
+                    onPressed: () => _quickCreateCategory(provider),
+                  ),
+                ],
               ),
             ],
             const SizedBox(height: 18),
