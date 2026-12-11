@@ -1,18 +1,13 @@
 # TrackBU (TrackBudget)
 
-Personal Android expense, 4-bank-account, investment, and monthly budget tracker built with **Flutter** and local **SQLite** storage (no server required).
+Personal & Multi-User Expense, Bank Account, Investment, and Monthly Budget Tracker built with **Flutter** and **Supabase (PostgreSQL + Auth + Row-Level Security)**.
 
-## Features (v1)
-- **4+ Bank Accounts:** Tag every transaction with the bank account used and track live calculated balances.
-- **4 Accounting Types:** Income, Expense, Investment (Mutual Funds/Stocks kept separate from expenses), and Self-Transfer (Bank A -> Bank B).
-- **Monthly Budgets:** Overall monthly spending limit + per-category budgets with Green/Amber/Red status bars.
-- **Where Money Is Going:** Monthly donut chart and category breakdown.
-- **Offline & Private:** Stored in local SQLite on your phone, with **CSV Export** and **JSON Backup/Restore**.
+## Features (v2.0)
+- **Supabase Cloud Database & Multi-User Auth:** Each user signs up/in with Email & Password and has isolated rows (`user_id` + Postgres Row-Level Security) in `profiles`, `banks`, `categories`, and `transactions`.
+- **Guided 3-Step First-Time Setup:** Add Bank 1 -> Create Category & Individual Monthly Budget -> Add Income Category & First Income.
+- **4 Accounting Types:** Income, Expense, Investment (Mutual Funds/Stocks separate from expenses), and Self-Transfer (unlocked when 2+ banks exist).
+- **Security & Privacy:** Optional Biometric / Device PIN App Lock and Privacy Eye Toggle (`₹ ••••`).
+- **PC Inspection & Backups:** View live tables in the Supabase Dashboard Table Editor, or export CSV / JSON backups anytime.
 
-## How to Get Your `.apk` Using GitHub Actions (No Local Android SDK Needed)
-1. Create a new repository on GitHub (e.g., `TrackBU`).
-2. Push this folder (`d:\Bhavya\Projects\TrackBU`) to your GitHub repository.
-3. Open your repository on GitHub and click the **Actions** tab.
-4. Open the latest **Build TrackBU Android APK** workflow run.
-5. Once it finishes with a green checkmark, scroll to **Artifacts** and download **TrackBU-apk**.
-6. Unzip the downloaded file to get `app-release.apk`, copy it to your Android phone, and install it.
+## Download `.apk`
+Go to [Releases](https://github.com/bhavyapatel27/TrackBU/releases) and download the latest `TrackBU-v*.apk`.

@@ -1,6 +1,6 @@
 import 'package:flutter/foundation.dart';
 
-import '../data/database_helper.dart';
+import '../data/trackbu_repository.dart';
 import '../models/bank_account.dart';
 import '../models/category_item.dart';
 import '../models/transaction_entry.dart';
@@ -8,17 +8,20 @@ import '../services/export_service.dart';
 import '../services/finance_calculator.dart';
 import '../theme/app_theme.dart';
 
-/// Central state container for TrackBU.
+/// Central state container for TrackBU (backed by Supabase or local SQLite).
 class TrackBuProvider extends ChangeNotifier {
-  TrackBuProvider({DatabaseHelper? dbHelper})
-      : _db = dbHelper ?? DatabaseHelper();
+  TrackBuProvider({TrackBuRepository? repository})
+      : _repo = repository ?? SqliteRepository();
 
-  final DatabaseHelper _db;
+  TrackBuRepository _repo;
 
   bool _isLoading = true;
+  bool _isSyncing = false;
+  String? _lastError;
   bool _onboardingCompleted = false;
   bool _hideBalances = false;
   bool _biometricLockEnabled = false;
+  bool _hasLocalDataToImport = false;
 
   List<BankAccount> _banks = [];
   List<CategoryItem> _categories = [];
@@ -27,9 +30,14 @@ class TrackBuProvider extends ChangeNotifier {
   DateTime _selectedMonth = DateTime(DateTime.now().year, DateTime.now().month);
 
   bool get isLoading => _isLoading;
+  bool get isSyncing => _isSyncing;
+  String? get lastError => _lastError;
+  bool get isCloudBacked => _repo.isCloudBacked;
+  String? get currentUserEmail => _repo.currentUserEmail;
   bool get onboardingCompleted => _onboardingCompleted;
   bool get hideBalances => _hideBalances;
   bool get biometricLockEnabled => _biometricLockEnabled;
+  bool get hasLocalDataToImport => _hasLocalDataToImport;
 
   List<BankAccount> get banks => List.unmodifiable(_banks);
   List<CategoryItem> get categories => List.unmodifiable(_categories);
@@ -43,31 +51,59 @@ class TrackBuProvider extends ChangeNotifier {
     return AppTheme.formatInr(amount, showSign: showSign);
   }
 
+  void attachRepository(TrackBuRepository repository) {
+    _repo = repository;
+  }
+
   Future<void> initialize() async {
     _isLoading = true;
+    _lastError = null;
     notifyListeners();
-    await _reloadAll();
-    _isLoading = false;
+    try {
+      await _reloadAll();
+    } catch (e) {
+      _lastError = e.toString();
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> refreshData() async {
+    _isSyncing = true;
+    _lastError = null;
+    notifyListeners();
+    try {
+      await _reloadAll();
+    } catch (e) {
+      _lastError = e.toString();
+    } finally {
+      _isSyncing = false;
+      notifyListeners();
+    }
+  }
+
+  void clearInMemoryState() {
+    _banks = [];
+    _categories = [];
+    _transactions = [];
+    _overallMonthlyBudget = 0;
+    _onboardingCompleted = false;
+    _hasLocalDataToImport = false;
+    _lastError = null;
     notifyListeners();
   }
 
   Future<void> _reloadAll() async {
-    _banks = await _db.getBanks();
-    _categories = await _db.getCategories();
-    _transactions = await _db.getTransactions();
-    _overallMonthlyBudget = await _db.getOverallMonthlyBudget();
-    _onboardingCompleted = await _db.getBoolSetting(
-      'onboarding_completed',
-      defaultValue: false,
-    );
-    _hideBalances = await _db.getBoolSetting(
-      'hide_balances',
-      defaultValue: false,
-    );
-    _biometricLockEnabled = await _db.getBoolSetting(
-      'biometric_lock',
-      defaultValue: false,
-    );
+    final snapshot = await _repo.loadAll();
+    _banks = snapshot.banks;
+    _categories = snapshot.categories;
+    _transactions = snapshot.transactions;
+    _overallMonthlyBudget = snapshot.overallMonthlyBudget;
+    _onboardingCompleted = snapshot.onboardingCompleted;
+    _hideBalances = snapshot.hideBalances;
+    _biometricLockEnabled = snapshot.biometricLockEnabled;
+    _hasLocalDataToImport = await _repo.hasLocalDataToImport();
   }
 
   void setSelectedMonth(DateTime month) {
@@ -84,27 +120,34 @@ class TrackBuProvider extends ChangeNotifier {
   }
 
   Future<void> completeOnboarding() async {
-    await _db.setBoolSetting('onboarding_completed', true);
+    await _repo.setOnboardingCompleted(true);
     _onboardingCompleted = true;
     notifyListeners();
   }
 
   Future<void> toggleHideBalances() async {
     _hideBalances = !_hideBalances;
-    await _db.setBoolSetting('hide_balances', _hideBalances);
+    await _repo.setHideBalances(_hideBalances);
     notifyListeners();
   }
 
   Future<void> setBiometricLockEnabled(bool enabled) async {
     _biometricLockEnabled = enabled;
-    await _db.setBoolSetting('biometric_lock', enabled);
+    await _repo.setBiometricLockEnabled(enabled);
     notifyListeners();
   }
 
   Future<void> resetToOnboarding() async {
-    await _db.resetAllData();
+    await _repo.resetAllData();
     await _reloadAll();
     notifyListeners();
+  }
+
+  Future<int> importLocalDataToCloud() async {
+    final count = await _repo.importLocalSqliteToCloud();
+    await _reloadAll();
+    notifyListeners();
+    return count;
   }
 
   // --- Computed views ---
@@ -154,7 +197,6 @@ class TrackBuProvider extends ChangeNotifier {
         .fold(0.0, (sum, c) => sum + c.monthlyBudget);
   }
 
-  /// Uses explicit overall budget if set, otherwise sums category budgets.
   double get effectiveMonthlyBudget => _overallMonthlyBudget > 0
       ? _overallMonthlyBudget
       : sumOfExpenseCategoryBudgets;
@@ -197,20 +239,20 @@ class TrackBuProvider extends ChangeNotifier {
   // --- Transaction CRUD ---
 
   Future<int> addTransaction(TransactionEntry entry) async {
-    final id = await _db.insertTransaction(entry);
+    final id = await _repo.saveTransaction(entry);
     await _reloadAll();
     notifyListeners();
     return id;
   }
 
   Future<void> updateTransaction(TransactionEntry entry) async {
-    await _db.updateTransaction(entry);
+    await _repo.saveTransaction(entry);
     await _reloadAll();
     notifyListeners();
   }
 
   Future<void> deleteTransaction(int id) async {
-    await _db.deleteTransaction(id);
+    await _repo.deleteTransaction(id);
     await _reloadAll();
     notifyListeners();
   }
@@ -218,13 +260,10 @@ class TrackBuProvider extends ChangeNotifier {
   // --- Bank CRUD ---
 
   Future<int> saveBank(BankAccount bank) async {
-    int id;
-    if (bank.id == null) {
-      id = await _db.insertBank(bank.copyWith(sortOrder: _banks.length));
-    } else {
-      await _db.updateBank(bank);
-      id = bank.id!;
-    }
+    final toSave = bank.id == null
+        ? bank.copyWith(sortOrder: _banks.length)
+        : bank;
+    final id = await _repo.saveBank(toSave);
     await _reloadAll();
     notifyListeners();
     return id;
@@ -234,10 +273,8 @@ class TrackBuProvider extends ChangeNotifier {
     if (_banks.length <= 1) {
       return 'Keep at least one bank account.';
     }
-    if (await _db.isBankUsed(bankId)) {
-      return 'This bank has transactions. Edit it or delete those transactions first.';
-    }
-    await _db.deleteBank(bankId);
+    final err = await _repo.deleteBank(bankId);
+    if (err != null) return err;
     await _reloadAll();
     notifyListeners();
     return null;
@@ -246,32 +283,25 @@ class TrackBuProvider extends ChangeNotifier {
   // --- Category & Budget CRUD ---
 
   Future<int> saveCategory(CategoryItem category) async {
-    int id;
-    if (category.id == null) {
-      id = await _db.insertCategory(
-        category.copyWith(sortOrder: _categories.length),
-      );
-    } else {
-      await _db.updateCategory(category);
-      id = category.id!;
-    }
+    final toSave = category.id == null
+        ? category.copyWith(sortOrder: _categories.length)
+        : category;
+    final id = await _repo.saveCategory(toSave);
     await _reloadAll();
     notifyListeners();
     return id;
   }
 
   Future<String?> deleteCategory(int categoryId) async {
-    if (await _db.isCategoryUsed(categoryId)) {
-      return 'This category has transactions. Rename it or delete those transactions first.';
-    }
-    await _db.deleteCategory(categoryId);
+    final err = await _repo.deleteCategory(categoryId);
+    if (err != null) return err;
     await _reloadAll();
     notifyListeners();
     return null;
   }
 
   Future<void> setOverallMonthlyBudget(double amount) async {
-    await _db.setOverallMonthlyBudget(amount);
+    await _repo.setOverallMonthlyBudget(amount);
     _overallMonthlyBudget = amount;
     notifyListeners();
   }
@@ -297,7 +327,7 @@ class TrackBuProvider extends ChangeNotifier {
 
   Future<void> restoreFromJson(String jsonText) async {
     final parsed = ExportService.parseJsonBackup(jsonText);
-    await _db.replaceAllData(
+    await _repo.replaceAllData(
       banks: parsed.banks,
       categories: parsed.categories,
       transactions: parsed.transactions,

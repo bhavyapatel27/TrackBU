@@ -42,6 +42,12 @@ jobs:
           manifest_path = 'android/app/src/main/AndroidManifest.xml'
           txt = open(manifest_path, 'r', encoding='utf-8').read()
           txt = re.sub(r'android:label="[^"]+"', 'android:label="TrackBU"', txt, count=1)
+          if 'android.permission.INTERNET' not in txt:
+            txt = txt.replace(
+              '<application',
+              '<uses-permission android:name="android.permission.INTERNET"/>\n    <application',
+              1,
+            )
           if 'android.permission.USE_BIOMETRIC' not in txt:
             txt = txt.replace(
               '<application',

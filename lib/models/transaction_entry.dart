@@ -75,13 +75,14 @@ class TransactionEntry {
       'bank_id': bankId,
       'to_bank_id': toBankId,
       'category_id': categoryId,
-      'date_iso': date.toIso8601String(),
+      'date_iso': date.toUtc().toIso8601String(),
       'note': note,
-      'created_at_iso': createdAt.toIso8601String(),
+      'created_at_iso': createdAt.toUtc().toIso8601String(),
     };
   }
 
   factory TransactionEntry.fromMap(Map<String, dynamic> map) {
+    final createdRaw = (map['created_at_iso'] ?? map['created_at']) as String?;
     return TransactionEntry(
       id: map['id'] as int?,
       type: TransactionType.fromDb(map['type'] as String),
@@ -89,9 +90,11 @@ class TransactionEntry {
       bankId: map['bank_id'] as int,
       toBankId: map['to_bank_id'] as int?,
       categoryId: map['category_id'] as int?,
-      date: DateTime.parse(map['date_iso'] as String),
+      date: DateTime.parse(map['date_iso'] as String).toLocal(),
       note: (map['note'] as String?) ?? '',
-      createdAt: DateTime.parse(map['created_at_iso'] as String),
+      createdAt: createdRaw != null
+          ? DateTime.parse(createdRaw).toLocal()
+          : DateTime.now(),
     );
   }
 }

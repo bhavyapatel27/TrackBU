@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:trackbu/data/database_helper.dart';
+import 'package:trackbu/data/trackbu_repository.dart';
 import 'package:trackbu/models/bank_account.dart';
 import 'package:trackbu/models/category_item.dart';
 import 'package:trackbu/models/transaction_entry.dart';
@@ -65,6 +66,17 @@ void main() {
       expect(await db.getCategories(), isEmpty);
       expect(await db.getTransactions(), isEmpty);
       expect(await db.getBoolSetting('onboarding_completed'), false);
+
+      // Verify SqliteRepository wrapper
+      final repo = SqliteRepository(dbHelper: db);
+      final bId = await repo.saveBank(
+        const BankAccount(name: 'SBI UPI', colorValue: 0xFF0284C7),
+      );
+      await repo.setOnboardingCompleted(true);
+      final snap = await repo.loadAll();
+      expect(snap.banks.length, 1);
+      expect(snap.banks.first.id, bId);
+      expect(snap.onboardingCompleted, true);
     } finally {
       await db.close();
       if (tempDir.existsSync()) {

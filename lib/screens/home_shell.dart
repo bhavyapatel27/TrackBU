@@ -65,6 +65,18 @@ class _HomeShellState extends State<HomeShell> {
           ],
         ),
         actions: [
+          if (provider.isCloudBacked)
+            IconButton(
+              tooltip: 'Sync with Supabase',
+              icon: provider.isSyncing
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.sync_rounded),
+              onPressed: provider.isSyncing ? null : provider.refreshData,
+            ),
           IconButton(
             tooltip: hidden ? 'Show balances' : 'Hide balances',
             icon: Icon(

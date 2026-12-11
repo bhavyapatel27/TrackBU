@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/bank_account.dart';
 import '../models/category_item.dart';
@@ -480,6 +481,81 @@ class SettingsScreen extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
       children: [
+        // Cloud Account (Supabase)
+        if (provider.isCloudBacked) ...[
+          const Text(
+            'Cloud Account (Supabase)',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 8),
+          Card(
+            elevation: 0,
+            color: Colors.white,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+              side: const BorderSide(color: Color(0xFFE2E8F0)),
+            ),
+            child: Column(
+              children: [
+                ListTile(
+                  leading: const Icon(
+                    Icons.cloud_done_outlined,
+                    color: AppTheme.brandPrimary,
+                  ),
+                  title: Text(
+                    provider.currentUserEmail ?? 'Signed In',
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: const Text('Synced with Supabase PostgreSQL'),
+                  trailing: IconButton(
+                    icon: const Icon(Icons.sync_rounded),
+                    tooltip: 'Sync now',
+                    onPressed: provider.refreshData,
+                  ),
+                ),
+                if (provider.hasLocalDataToImport) ...[
+                  const Divider(height: 1),
+                  ListTile(
+                    leading: const Icon(Icons.cloud_upload_outlined),
+                    title: const Text('Import Local Phone Data'),
+                    subtitle: const Text(
+                      'Upload previous v1 local banks & transactions',
+                    ),
+                    onTap: () async {
+                      final count = await provider.importLocalDataToCloud();
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              'Imported $count transactions to Supabase.',
+                            ),
+                          ),
+                        );
+                      }
+                    },
+                  ),
+                ],
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(
+                    Icons.logout_rounded,
+                    color: AppTheme.expenseColor,
+                  ),
+                  title: const Text(
+                    'Sign Out',
+                    style: TextStyle(color: AppTheme.expenseColor),
+                  ),
+                  onTap: () async {
+                    await Supabase.instance.client.auth.signOut();
+                    provider.clearInMemoryState();
+                  },
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 18),
+        ],
+
         // Bank Accounts
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,

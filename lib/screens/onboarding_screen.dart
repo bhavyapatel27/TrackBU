@@ -281,10 +281,58 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     );
   }
 
+  Future<void> _importLocal(TrackBuProvider provider) async {
+    setState(() => _busy = true);
+    try {
+      final count = await provider.importLocalDataToCloud();
+      if (!mounted) return;
+      _showMsg('Imported $count transactions to your cloud account!');
+    } catch (e) {
+      if (mounted) _showMsg('Import failed: $e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Widget _buildStep1Bank() {
+    final provider = context.watch<TrackBuProvider>();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        if (provider.hasLocalDataToImport) ...[
+          Container(
+            padding: const EdgeInsets.all(14),
+            margin: const EdgeInsets.only(bottom: 18),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: AppTheme.brandPrimary),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Existing Phone Data Found',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    color: AppTheme.brandPrimary,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Want to upload your previous TrackBU banks, categories, and transactions directly to Supabase?',
+                  style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                ),
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  onPressed: _busy ? null : () => _importLocal(provider),
+                  icon: const Icon(Icons.cloud_upload_outlined, size: 18),
+                  label: const Text('Import Local Data to Cloud'),
+                ),
+              ],
+            ),
+          ),
+        ],
         const Text(
           'Add your first bank account',
           style: TextStyle(
